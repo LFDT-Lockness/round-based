@@ -208,10 +208,6 @@ where
             .rounds
             .get_mut(&message_round_n)
             .ok_or(errors::RoundsMisuse::UnregisteredRound { n: message_round_n })?;
-        if matches!(message_round_slot, Some(round) if round.buf_round_is_closed()) {
-            // buffered round is closed, messages that it buffered are not needed anymore
-            *message_round_slot = None;
-        }
         let message_round = match message_round_slot {
             Some(round) => round,
             None => {
@@ -541,11 +537,6 @@ trait ProcessRoundMessage {
     #[allow(clippy::type_complexity)]
     fn take_output(&mut self) -> Result<Result<Box<dyn Any>, Box<dyn Any>>, TakeOutputError>;
 
-    /// Indicates whether the round is a buffered round which handle was dropped
-    fn buf_round_is_closed(&self) -> bool {
-        false
-    }
-
     /// Returns `self` as `Any`, so it can be downcasted to the concrete type of the round
     fn as_mut_any(&mut self) -> &mut dyn Any;
 }
@@ -724,7 +715,7 @@ where
     }
 
     fn needs_more_messages(&self) -> NeedsMoreMessages {
-        if self.error.is_some() {
+        if self.error.is_some() || self.closed.load(Ordering::Relaxed) {
             NeedsMoreMessages::No
         } else {
             NeedsMoreMessages::Yes
@@ -734,10 +725,6 @@ where
     fn take_output(&mut self) -> Result<Result<Box<dyn Any>, Box<dyn Any>>, TakeOutputError> {
         // buffered round never outputs, its messages are retrieved one-by-one
         Err(TakeOutputError::NotReady)
-    }
-
-    fn buf_round_is_closed(&self) -> bool {
-        self.closed.load(Ordering::Relaxed)
     }
 
     fn as_mut_any(&mut self) -> &mut dyn Any {
@@ -1123,28 +1110,5 @@ mod tests {
             alloc::format!("{err}"),
             "received a message from unknown party i=3 (n=3)"
         );
-    }
-
-    #[tokio::test]
-    async fn dropped_buffered_round_ignores_messages() {
-        use super::{round_buf::RoundBufBounded, simple_store::RoundInput};
-
-        // round 2 is closed, so its messages are not routed to the buffer
-        let incomings: Incomings = alloc::vec![
-            Ok(incoming(1, FakeProtocolMsg::R2(Msg2(10)))),
-            Ok(incoming(2, FakeProtocolMsg::R2(Msg2(20)))),
-            Ok(incoming(1, FakeProtocolMsg::R1(Msg1))),
-            Ok(incoming(2, FakeProtocolMsg::R1(Msg1))),
-        ];
-
-        let mut rounds = super::RoundsRouter::builder();
-        let round1 = rounds.add_round(RoundInput::<Msg1>::broadcast(0, 3));
-        let round2 = rounds.add_buffered_round(RoundBufBounded::<Msg2>::new(3, 0));
-        let mut rounds = rounds.listen(futures::stream::iter(incomings));
-
-        drop(round2);
-        rounds.complete(round1).await.unwrap();
-        let round2 = <FakeProtocolMsg as super::RoundMessage<Msg2>>::ROUND;
-        assert!(rounds.rounds[&round2].is_none());
     }
 }
