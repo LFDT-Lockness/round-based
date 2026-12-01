@@ -2,6 +2,4 @@
 /wasm/no_std/target
 .idea
 
-.cargo/
-
 .helix/

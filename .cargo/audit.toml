@@ -1,0 +1,6 @@
+[advisories]
+ignore = [
+  # Advisory on `curve25519-dalek` which is only used in `examples/consensus-on-termination` and
+  # it only applies if built on nightly. Safe to ignore.
+  "RUSTSEC-2026-0620",
+]
