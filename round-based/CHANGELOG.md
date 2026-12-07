@@ -96,6 +96,11 @@ of relevant changes in API:
     `round_based::echo_broadcast` primitive that implements cryptographic reliable broadcast
     for any protocol. Check out this module docs if you need more info.
 
+**Testing:**
+* Add `SimResult::expect_err` to check that every party returned an error [#56]
+
+[#56]: https://github.com/LFDT-Lockness/round-based/pull/56
+
 ## v0.4.1
 * Add methods to MpcParty to change its components [#15]
 

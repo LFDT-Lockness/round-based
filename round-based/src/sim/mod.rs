@@ -119,6 +119,50 @@ where
     }
 }
 
+impl<T, E> SimResult<Result<T, E>>
+where
+    T: core::fmt::Debug,
+{
+    /// Unwraps `Err(E)` produced by each party
+    ///
+    /// Useful to test that a protocol aborts, for instance when one of the parties
+    /// misbehaves.
+    ///
+    /// Panics if at least one of the parties returned `Ok(_)`. In this case,
+    /// a verbose error message will be shown specifying which of the parties succeeded
+    /// and what they returned.
+    pub fn expect_err(self) -> SimResult<E> {
+        let mut oks = Vec::with_capacity(self.0.len());
+        let mut errs = Vec::with_capacity(self.0.len());
+
+        for (res, i) in self.0.into_iter().zip(0u16..) {
+            match res {
+                Ok(res) => oks.push((i, res)),
+                Err(res) => errs.push(res),
+            }
+        }
+
+        if !oks.is_empty() {
+            let mut msg = alloc::format!(
+                "Simulation output didn't match expectations.\n\
+                Expected: all parties return an error\n\
+                Actual  : {success} parties succeeded, {failed} parties returned an error\n\
+                Successes:\n",
+                success = oks.len(),
+                failed = errs.len(),
+            );
+
+            for (i, ok) in oks {
+                msg += &alloc::format!("- Party {i}: {ok:?}\n");
+            }
+
+            panic!("{msg}");
+        }
+
+        SimResult(errs)
+    }
+}
+
 impl<T> SimResult<T>
 where
     T: PartialEq + core::fmt::Debug,
@@ -606,6 +650,35 @@ mod tests {
                 "and something else",
             ])
             .expect_eq();
+        }
+    }
+
+    mod expect_err {
+        use crate::sim::SimResult;
+
+        #[test]
+        fn all_err() {
+            let res = SimResult::<Result<i32, &str>>::from(alloc::vec![
+                Err("bad commitment"),
+                Err("bad commitment"),
+                Err("party 2 aborted")
+            ])
+            .expect_err()
+            .into_vec();
+
+            assert_eq!(res, ["bad commitment", "bad commitment", "party 2 aborted"]);
+        }
+
+        #[test]
+        #[should_panic(expected = "1 parties succeeded, 2 parties returned an error")]
+        fn not_err() {
+            SimResult::from(alloc::vec![Err("aborted"), Ok(1), Err("aborted")]).expect_err();
+        }
+
+        #[test]
+        #[should_panic(expected = "- Party 1: 42")]
+        fn names_the_party_that_succeeded() {
+            SimResult::from(alloc::vec![Err("aborted"), Ok(42)]).expect_err();
         }
     }
 
