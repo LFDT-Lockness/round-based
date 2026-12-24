@@ -46,6 +46,14 @@ use super::{RoundInfo, RoundStore};
 /// );
 /// # Ok(()) }
 /// ```
+///
+/// ## Delivery requirements
+///
+/// `RoundInput` accepts at most one message per sender per round. A second message from a sender
+/// already seen in this round is rejected with [`RoundInputError::AttemptToOverwriteReceivedMsg`],
+/// even when its content is byte-identical to the first. Transports that may redeliver a message
+/// (retries, reconnects, gossip, at-least-once queues) must deduplicate before adding messages to
+/// the store.
 #[derive(Debug, Clone)]
 pub struct RoundInput<M> {
     i: PartyIndex,
@@ -292,6 +300,9 @@ impl<M> RoundMsgs<M> {
 #[derive(Debug, thiserror::Error)]
 pub enum RoundInputError {
     /// Party sent two messages in one round
+    ///
+    /// Returned when a sender already seen in this round submits another message, including an
+    /// identical redelivery. See the delivery requirements on [`RoundInput`].
     ///
     /// `msgs_ids` are ids of conflicting messages
     #[error("party {sender} tried to overwrite message")]
